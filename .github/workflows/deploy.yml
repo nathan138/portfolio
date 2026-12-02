@@ -1,0 +1,61 @@
+# Build à chaque push sur main, puis déploiement sur Azure Static Web Apps dès que le jeton existe
+# (secret AZURE_STATIC_WEB_APPS_API_TOKEN : voir README, « Mise en ligne »). Tant qu'il n'existe pas,
+# le workflow sert juste à vérifier que le site compile.
+# Pas de déclencheur pull_request : une demande de fusion venue d'un fork ne peut rien lancer ni déployer.
+name: Build et déploiement
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # actions épinglées sur un commit précis (une étiquette peut être déplacée, pas un SHA)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      # --ignore-scripts : aucun script d'installation des dépendances n'est exécuté (plus sûr), et ffmpeg,
+      # qui ne sert qu'aux outils locaux (vidéos), n'est pas téléchargé
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+
+      - name: Jeton Azure présent ?
+        id: token
+        env:
+          TOKEN: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+        run: echo "ok=$([ -n "$TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Déploiement sur Azure Static Web Apps
+        if: steps.token.outputs.ok == 'true'
+        # v1 = branche par défaut du dépôt Azure (commit du 11/09/2024). Ne pas reprendre l'étiquette « v1 » :
+        # elle est restée sur un commit de 2021 qui ne connaît pas skip_api_build.
+        uses: Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1 # v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          action: upload
+          app_location: dist          # site déjà compilé (contient staticwebapp.config.json)
+          output_location: ''
+          skip_app_build: true
+          skip_api_build: true
+
+      - name: Pas encore de jeton Azure
+        if: steps.token.outputs.ok != 'true'
+        run: echo "::notice::Build OK. Déploiement sauté (pas encore de secret AZURE_STATIC_WEB_APPS_API_TOKEN, voir README)."

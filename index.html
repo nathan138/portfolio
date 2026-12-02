@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portfolio — Nathan Klieber</title>
+<meta name="description" content="Portfolio de Nathan Klieber : descends dans un puits 3D tapissé d'écrans, un projet sur chacun.">
+<meta name="theme-color" content="#050404">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:title" content="Portfolio — Nathan Klieber">
+<meta property="og:description" content="Descends dans un puits 3D tapissé d'écrans : un de mes projets sur chacun.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<!-- le perso se télécharge pendant que le JS arrive (même requête que GLTFLoader : fetch, même origine) -->
+<link rel="preload" href="/models/perso-mhr.glb" as="fetch" crossorigin>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<!-- chargement : visible tout de suite (CSS seul), disparaît quand la scène est prête (#gl.ready) ;
+     au bout de 12 s sans scène, il affiche un message d'échec -->
+<div class="loader" aria-live="polite">
+  <div class="loader-name">Nathan Klieber <span>— Portfolio</span></div>
+  <div class="loader-bar"></div>
+  <p class="loader-fail">La scène 3D n'a pas pu se charger sur cet appareil.<br>Essaie avec un navigateur à jour (Chrome, Edge, Firefox ou Safari).</p>
+</div>
+<div class="vignette"></div>
+
+<header>
+  <span class="brand" id="brand">Nathan Klieber</span>
+  <div class="top-right">
+    <a class="contact-link" id="contactLink">Contact</a>
+    <span class="count" id="count">01 / 05</span>
+  </div>
+</header>
+
+<div id="caps"></div>
+
+<div class="now"><span>À l'écran —</span><b id="now">…</b></div>
+<button class="hint" id="hint" type="button" aria-label="Descendre à l'étape suivante" tabindex="-1">
+  <span class="hint-arrow" aria-hidden="true"></span><span class="hint-text" id="hintText">Scrolle ou ↓ pour descendre</span>
+</button>
+<aside class="card" id="card" aria-hidden="true" aria-live="polite">
+  <div class="card-meta" id="cardMeta"></div>
+  <h3 id="cardTitle"></h3>
+  <p id="cardDesc"></p>
+  <div class="card-actions">
+    <a class="cta" id="cardLink" target="_blank" rel="noopener noreferrer">Voir le projet ↗</a>
+    <span class="spacer"></span>
+    <button class="card-btn" id="cardPrev" type="button" aria-label="Projet précédent">←</button>
+    <button class="card-btn" id="cardNext" type="button" aria-label="Projet suivant">→</button>
+    <button class="card-btn" id="cardClose" type="button">Fermer</button>
+  </div>
+</aside>
+<div class="nogl" id="nogl">WebGL n'est pas disponible sur cet appareil.</div>
+<noscript><p class="noscript">Ce portfolio en 3D a besoin de JavaScript pour s'afficher.</p></noscript>
+<div class="scroller"></div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

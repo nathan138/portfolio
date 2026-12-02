@@ -1,0 +1,18 @@
+node_modules/
+dist/
+assets-src/
+dev-assets/
+*.log
+
+# notes de travail et brouillons : gardés en local, pas sur le dépôt public
+AVANCEMENT.md
+recap-site-3d.md
+prototype/
+
+# secrets et fichiers locaux d'outils (jamais sur le dépôt)
+.env
+.env.*
+.swa/
+.claude/
+.agents/
+skills-lock.json
