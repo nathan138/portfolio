@@ -5,7 +5,7 @@
 Un portfolio en 3D. En scrollant, on descend dans un puits tapissé d'écrans courbes ; sur chacun tourne un de mes
 projets. Au fond, un personnage regarde le mur : on clique sur un écran pour voir le projet de près.
 
-**En ligne :** bientôt (Azure).
+**En ligne :** https://portfolionklieber.z43.web.core.windows.net/
 
 ## Projets présentés
 
@@ -69,6 +69,7 @@ cache fixés fichier par fichier) dès que les deux secrets existent :
 4. Sur GitHub : **Settings → Secrets and variables → Actions**, secrets `AZURE_STORAGE_ACCOUNT` (nom du compte) et
    `AZURE_STORAGE_SAS` (le jeton).
 5. **Actions → Build et déploiement → Run workflow** (ou un simple push sur `main`).
+6. Vérifier le site en ligne : `node dev-assets/test-prod.mjs <adresse du site>`.
 
 Le jeton SAS expire : le renouveler (étape 3) et remplacer le secret avant la date d'expiration.
 
