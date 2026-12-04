@@ -23,15 +23,7 @@ type_of() {
 
 AZ=(--only-show-errors --overwrite --no-progress --account-name "$ACCOUNT" --sas-token "$SAS")
 
-# fichiers à la racine (index.html…) : un par un (un motif « *.jpg » prendrait aussi ceux des sous-dossiers)
-for f in *; do
-  [ -f "$f" ] || continue
-  ct=$(type_of "${f##*.}")
-  echo "→ $f  ($ct · $SHORT)"
-  az storage blob upload "${AZ[@]}" -c '$web' -f "$f" -n "$f" --content-type "$ct" --content-cache-control "$SHORT" > /dev/null
-done
-
-# sous-dossiers : un envoi par (dossier, extension), chaque groupe a le même type et le même cache
+# d'abord les sous-dossiers (code, vidéos, modèle 3D) : un envoi par (dossier, extension), chaque groupe a le même type et le même cache
 find . -mindepth 2 -type f | sed 's|^\./||' | while read -r f; do echo "${f%%/*} ${f##*.}"; done | sort -u |
 while read -r dir ext; do
   case "$dir" in assets | videos) cache=$LONG ;; *) cache=$SHORT ;; esac
@@ -39,5 +31,13 @@ while read -r dir ext; do
   echo "→ $dir/*.$ext  ($ct · $cache)"
   az storage blob upload-batch "${AZ[@]}" -d '$web' -s . --pattern "$dir/*.$ext" \
     --content-type "$ct" --content-cache-control "$cache" > /dev/null
+done
+
+# fichiers à la racine : un par un (un motif « *.jpg » prendrait aussi ceux des sous-dossiers), index.html en
+# DERNIER : tant qu'il n'est pas remplacé, les visiteurs gardent l'ancienne version, dont les fichiers sont encore là
+for f in $(ls -p | grep -v / | grep -vx index.html) index.html; do
+  ct=$(type_of "${f##*.}")
+  echo "→ $f  ($ct · $SHORT)"
+  az storage blob upload "${AZ[@]}" -c '$web' -f "$f" -n "$f" --content-type "$ct" --content-cache-control "$SHORT" > /dev/null
 done
 echo "Envoi terminé (adresse du site : portail Azure, compte $ACCOUNT, « Site web statique »)"
