@@ -5,7 +5,7 @@
 Un portfolio en 3D. En scrollant, on descend dans un puits tapissé d'écrans courbes ; sur chacun tourne un de mes
 projets. Au fond, un personnage regarde le mur : on clique sur un écran pour voir le projet de près.
 
-**En ligne :** bientôt (Azure Static Web Apps).
+**En ligne :** bientôt (Azure).
 
 ## Projets présentés
 
@@ -53,21 +53,24 @@ Ajouter un projet :
 
 Les textes (titre, légendes, contact) sont dans `src/content/site.js`.
 
-## Mise en ligne (Azure Static Web Apps)
+## Mise en ligne (Azure, compte de stockage)
 
-Le workflow `.github/workflows/deploy.yml` compile le site à chaque push sur `main`. Il le déploie dès que le jeton
-Azure est enregistré dans GitHub :
+Le site est servi par un **compte de stockage Azure** en mode « site web statique » (les Static Web Apps n'existent
+pas dans les régions autorisées par l'abonnement). Le workflow `.github/workflows/deploy.yml` compile le site à
+chaque push sur `main`, puis `tools/deploy-azure.sh` envoie `dist/` dans le conteneur `$web` (type et durée de
+cache fixés fichier par fichier) dès que les deux secrets existent :
 
-1. Portail Azure → créer une **Static Web App**, plan **Free**, source de déploiement **Other**.
-2. Dans la ressource : **Manage deployment token** → copier le jeton.
-3. Sur GitHub : **Settings → Secrets and variables → Actions → New repository secret**, nom
-   `AZURE_STATIC_WEB_APPS_API_TOKEN`, valeur = le jeton.
-4. **Actions → Build et déploiement → Run workflow** (ou un simple push sur `main`).
-5. Une fois l'adresse connue, ajouter `og:url` et `og:image` (adresse complète de `/og-image.jpg`) dans
-   `index.html`, pour l'aperçu des liens partagés.
+1. Portail Azure → **Comptes de stockage → Créer** : Standard, LRS, une région autorisée.
+2. Dans le compte : **Gestion des données → Site web statique** → Activé, document d'index et d'erreur
+   `index.html`. L'adresse du site est le « point de terminaison principal ».
+3. **Sécurité + mise en réseau → Signature d'accès partagé** : service Blob seulement, types Conteneur + Objet,
+   autorisations Lire, Écrire, Supprimer, Lister, Ajouter, Créer, HTTPS seulement, expiration dans 1 an
+   → **Générer** → copier le « Jeton SAS ».
+4. Sur GitHub : **Settings → Secrets and variables → Actions**, secrets `AZURE_STORAGE_ACCOUNT` (nom du compte) et
+   `AZURE_STORAGE_SAS` (le jeton).
+5. **Actions → Build et déploiement → Run workflow** (ou un simple push sur `main`).
 
-La configuration du site en ligne (en-têtes de sécurité, cache, types de fichiers) est dans
-`public/staticwebapp.config.json`.
+Le jeton SAS expire : le renouveler (étape 3) et remplacer le secret avant la date d'expiration.
 
 ## Sécurité
 
@@ -75,7 +78,7 @@ La configuration du site en ligne (en-têtes de sécurité, cache, types de fich
   bibliothèques hébergées avec le site).
 - En-têtes : Content-Security-Policy stricte (scripts du site uniquement), anti-iframe (`frame-ancestors 'none'`,
   `X-Frame-Options`), `nosniff`, HSTS, `Referrer-Policy`, `Permissions-Policy`.
-- Aucun secret dans le dépôt : le jeton de déploiement Azure vit uniquement dans les secrets GitHub.
+- Aucun secret dans le dépôt : le jeton SAS (limité au service Blob, avec une date d'expiration) vit uniquement dans les secrets GitHub.
 - Workflow en lecture seule, actions épinglées sur un commit précis, `npm ci --ignore-scripts`. Pas de déclencheur
   `pull_request`, donc rien ne peut être déployé depuis un fork.
 - L'adresse e-mail n'est écrite nulle part en entier : elle est assemblée dans le navigateur.
