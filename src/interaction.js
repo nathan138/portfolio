@@ -12,7 +12,7 @@ export function createInteraction({ scene, camera, panels, contents }) {
   const nowEl = $('#now'), nowBox = $('.now');
   const card = $('#card'), cardMeta = $('#cardMeta'), cardTitle = $('#cardTitle'), cardDesc = $('#cardDesc'), cardLink = $('#cardLink');
   const focus = { mesh: null, slot: null, ring: null, t: 0, target: 0, scrollY: 0, shown: -1 };
-  let hovered = null, nowIdx = -1, enabled = false;
+  let hovered = null, nowIdx = -1, enabled = false, openedAt = -1e9;
 
   const isProject = (i) => contents[i].type !== 'demo';
   const clickable = panels.filter((m) => isProject(m.userData.siteIdx)); // un rayon ne touche qu'un écran du mur
@@ -70,6 +70,7 @@ export function createInteraction({ scene, camera, panels, contents }) {
     show(mesh.userData.siteIdx);
     card.classList.add('on');
     card.setAttribute('aria-hidden', 'false');
+    openedAt = performance.now();
     measureCard(); fitTarget(fit); // place calculée tout de suite avec la vraie hauteur de la fiche
   }
   function release() {
@@ -148,22 +149,38 @@ export function createInteraction({ scene, camera, panels, contents }) {
     Object.assign(pointer, { x: e.clientX, y: e.clientY, moved: true, inside: true });
   }, { passive: true });
   document.documentElement.addEventListener('mouseleave', () => { pointer.inside = false; setHover(null); });
-  addEventListener('click', (e) => {
+  /* Tap / clic sur le décor : détecté avec les événements pointer (doigt ou souris posé puis levé presque au même
+     endroit, sans défilement entre les deux) et pas avec « click » : sur iPhone, Safari n'envoie pas de click pour un
+     tap sur un élément qui n'est ni lien ni bouton (ici le canvas), donc les écrans ne réagissaient pas au doigt. */
+  const down = { id: -1, x: 0, y: 0, t: 0, scrollY: 0 };
+  addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button > 0) return;
+    Object.assign(down, { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), scrollY: window.scrollY });
+  }, { passive: true });
+  addEventListener('pointercancel', () => { down.id = -1; }, { passive: true }); // le navigateur a pris le geste (défilement)
+  addEventListener('pointerup', (e) => {
+    if (e.pointerId !== down.id) return;
+    down.id = -1;
+    const tol = e.pointerType === 'mouse' ? 6 : 12;
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > tol || Math.abs(window.scrollY - down.scrollY) > tol
+      || performance.now() - down.t > 600) return;                       // glissé, défilé ou appui long : pas un tap
     if (e.target.closest('a, button, .card')) return;
     if (focus.mesh) { if (focus.target === 1) release(); return; }
     if (!enabled) return;
     const m = pick(e.clientX, e.clientY);
     if (m) grab(m);
-  });
+  }, { passive: true });
   addEventListener('keydown', (e) => {
     if (!focus.mesh) return;
     if (e.key === 'Escape') release();
     else if (e.key === 'ArrowRight') step(1);
     else if (e.key === 'ArrowLeft') step(-1);
   });
-  $('#cardPrev').addEventListener('click', () => step(-1));
-  $('#cardNext').addEventListener('click', () => step(1));
-  $('#cardClose').addEventListener('click', () => { if (focus.mesh && focus.target === 1) release(); });
+  // le « click » que le navigateur envoie juste après le tap qui a ouvert la fiche ne doit pas toucher ses boutons
+  const fresh = () => performance.now() - openedAt < 450;
+  $('#cardPrev').addEventListener('click', () => { if (!fresh()) step(-1); });
+  $('#cardNext').addEventListener('click', () => { if (!fresh()) step(1); });
+  $('#cardClose').addEventListener('click', () => { if (!fresh() && focus.mesh && focus.target === 1) release(); });
 
   const PROBES = [[0.5, 0.5], [0.5, 0.22], [0.72, 0.5], [0.5, 0.78], [0.28, 0.5]];
   return {
