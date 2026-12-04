@@ -45,7 +45,7 @@ export function createInteraction({ scene, camera, panels, contents }) {
     const c = contents[i];
     focus.mesh.material = c.focusMat;
     requestHD(c, (mat) => { if (focus.mesh && focus.shown === i) focus.mesh.material = mat; });
-    cardMeta.textContent = [c.kind, c.year].filter(Boolean).join(' · ');
+    cardMeta.textContent = c.kind || '';
     cardTitle.textContent = c.title;
     cardDesc.textContent = c.description || '';
     cardLink.hidden = !c.url;
@@ -70,6 +70,7 @@ export function createInteraction({ scene, camera, panels, contents }) {
     show(mesh.userData.siteIdx);
     card.classList.add('on');
     card.setAttribute('aria-hidden', 'false');
+    measureCard(); fitTarget(fit); // place calculée tout de suite avec la vraie hauteur de la fiche
   }
   function release() {
     focus.target = 0;
@@ -77,28 +78,56 @@ export function createInteraction({ scene, camera, panels, contents }) {
     card.setAttribute('aria-hidden', 'true');
     pauseHD(contents[focus.shown]);
   }
-  function focusDistance() { // distance pour que l'écran remplisse la vue (en laissant la place à la fiche)
-    const th = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-    return Math.max(CFG.panelW / (0.82 * 2 * th * camera.aspect), CFG.panelH / (0.56 * 2 * th));
+  /* Place de l'écran ouvert : au-dessus de la fiche, sans la chevaucher. La fiche grandit avec la longueur du texte :
+     on suit sa hauteur et, si elle mord sur le bas de la vidéo, l'écran remonte, puis rétrécit s'il touche l'en-tête. */
+  const TOP = 64, GAP = 16;                  // marge sous l'en-tête, espace entre l'écran et la fiche (px)
+  let cardH = 0, cardBottom = 26;
+  const measureCard = () => { cardH = card.offsetHeight; cardBottom = parseFloat(getComputedStyle(card).bottom) || 0; };
+  new ResizeObserver(measureCard).observe(card);
+  addEventListener('resize', measureCard);
+  const fit = { h: 0.56, y: 0.17 };          // hauteur de l'écran (part de la vue) et centre (y dans l'image, de -1 à 1)
+  function fitTarget(out) {
+    const H = innerHeight;
+    const maxH = Math.min(0.56, 0.82 * innerWidth / (CFG.aspect * H)); // au plus 56 % de la hauteur et 82 % de la largeur
+    const free = H - cardBottom - cardH - GAP;                            // bas de la zone libre au-dessus de la fiche (px)
+    let h = maxH, yc = H * 0.415;                                         // place habituelle : un peu au-dessus du milieu
+    if (yc + h * H / 2 > free) yc = free - h * H / 2;                     // la fiche mord sur la vidéo : on remonte…
+    if (yc - h * H / 2 < TOP) {                                           // … et si on touche l'en-tête, on rétrécit
+      h = Math.max((free - TOP) / H, Math.min(0.34, maxH));               // jamais minuscule (vue très basse : léger chevauchement)
+      yc = TOP + h * H / 2;
+    }
+    out.h = h; out.y = 1 - 2 * yc / H;
+    return out;
   }
 
   const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _up = new THREE.Vector3();
-  const _qa = new THREE.Quaternion();
+  const _qa = new THREE.Quaternion(), _fit = { h: 0, y: 0 };
   function updateFocus(dt) {
     if (!focus.mesh) return;
     focus.t += (focus.target - focus.t) * (1 - Math.exp(-dt * 6));
     const e = focus.t;
     focus.slot.getWorldPosition(_a);
     focus.slot.getWorldQuaternion(_qa);
-    const dist = focusDistance();
+    const k = 1 - Math.exp(-dt * 8);        // en douceur quand la fiche change de hauteur (←/→ change le texte)
+    fitTarget(_fit);
+    fit.h += (_fit.h - fit.h) * k;
+    fit.y += (_fit.y - fit.y) * k;
+    const th = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const dist = CFG.panelH / (2 * th * fit.h); // distance pour que l'écran fasse fit.h de la hauteur de l'image
     _b.set(0, 0, -dist).applyQuaternion(camera.quaternion).add(camera.position);
     _up.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    _b.addScaledVector(_up, dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 0.17); // un peu plus haut que la fiche
+    _b.addScaledVector(_up, fit.y * dist * th);
     _up.multiplyScalar(Math.sin(Math.PI * e) * 0.5);
     focus.mesh.position.lerpVectors(_a, _b, e).add(_up);
     focus.mesh.quaternion.slerpQuaternions(_qa, camera.quaternion, e);
-    const flat = focus.mesh.material.uniforms?.uFlat; // l'écran se déroule à plat en venant vers toi
-    if (flat) flat.value = e;
+    const c = contents[focus.shown], m = focus.mesh.material;
+    if (m === c.focusMat || m === c.hdMat) {   // jamais les matériaux du mur : ils sont partagés par plusieurs écrans
+      m.uniforms.uFlat.value = e;              // l'écran se déroule à plat en venant vers toi
+      const v = m === c.hdMat ? c.hdVideo : c.wallVideo; // barre de progression de la vidéo affichée
+      const ok = !!v && v.duration > 0;
+      m.uniforms.uBarOn.value = ok ? e : 0;
+      if (ok) m.uniforms.uProgress.value = v.currentTime / v.duration;
+    }
     focus.mesh.updateMatrixWorld(); // déplacé après la mise à jour générale des positions
     if (focus.target === 1 && Math.abs(window.scrollY - focus.scrollY) > 60) release();
     if (focus.target === 0 && e < 0.003) { // de retour : on le remet dans son anneau, avec son contenu

@@ -40,10 +40,10 @@ export function createUI(stages, { onStage, onStep } = {}) {
     });
   });
 
-  /* Indication « descendre » : visible en haut, après l'intro ; clic = étape suivante */
+  /* Indication « descendre » : visible en haut, après l'intro ; clic = plongée d'un coup jusqu'au fond (les projets) */
   const countEl = $('#count'), hint = $('#hint');
   $('#hintText').textContent = isTouch ? 'Glisse pour descendre' : 'Scrolle ou ↓ pour descendre';
-  hint.addEventListener('click', () => onStep?.(1));
+  hint.addEventListener('click', () => onStage?.(stages.length - 1));
 
   /* Jauge de profondeur : une graduation par étape, cliquable */
   const gauge = document.createElement('nav');
@@ -97,12 +97,14 @@ export function createUI(stages, { onStage, onStep } = {}) {
   let active = -1, lastCount = '';
   const dom = { fill: '', depth: '', hint: null };
   return {
-    /** p : progression du scroll ; fade : 0 quand un écran est au premier plan ; camY : hauteur caméra ; ready : intro jouée */
-    update(p, fade, camY, ready = true) {
+    /** p : progression du scroll ; fade : 0 quand un écran est au premier plan ; camY : hauteur caméra ; ready : intro jouée ;
+        navTo : progression visée par un saut en cours (null sinon) */
+    update(p, fade, camY, ready = true, navTo = null) {
       let near = 0;
       stages.forEach((s, i) => { if (Math.abs(p - s.p) < Math.abs(p - stages[near].p)) near = i; });
       const win = near === 0 ? 0.03 : 0.045; // le titre s'efface dès qu'on commence à descendre
-      const want = fontsOk && ready && fade > 0.5 && Math.abs(p - stages[near].p) < win ? near : -1;
+      const passing = navTo !== null && Math.abs(stages[near].p - navTo) > 1e-3; // étape traversée pendant un saut : sans texte
+      const want = fontsOk && ready && fade > 0.5 && !passing && Math.abs(p - stages[near].p) < win ? near : -1;
       if (want !== active) {
         if (active >= 0) hide(blocks[active]);
         if (want >= 0) show(blocks[want]);

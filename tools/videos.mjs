@@ -5,6 +5,7 @@
 //           public/videos/<slug>.webp    poster (affiché pendant le chargement)
 //           src/content/videos.json      manifeste lu par le site (format, durée, version anti-cache)
 // Usage : npm run videos [-- --force] [--start 0] [--duration 20]
+//         [--only slug] [--crf 25] [--crf-hd 22] [--poster 0.4]   (réglages pour une seule vidéo : avec --only)
 import ffmpegPath from 'ffmpeg-static';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
@@ -30,9 +31,10 @@ const probe = (file) => {
   const out = spawnSync(ffmpegPath, ['-hide_banner', '-i', file], { encoding: 'utf8' }).stderr;
   const dur = out.match(/Duration: (\d+):(\d+):([\d.]+)/);
   const size = out.match(/Video: .*?(\d{2,5})x(\d{2,5})/);
+  const fps = out.match(/Video: .*?([\d.]+) fps/);
   return {
     duration: dur ? +dur[1] * 3600 + +dur[2] * 60 + +dur[3] : 0,
-    w: size ? +size[1] : 0, h: size ? +size[2] : 0,
+    w: size ? +size[1] : 0, h: size ? +size[2] : 0, fps: fps ? +fps[1] : 0,
   };
 };
 const mb = (f) => (statSync(f).size / 1048576).toFixed(2);
@@ -41,7 +43,8 @@ const x264 = (crf) => ['-map_metadata', '-1', '-c:v', 'libx264', '-preset', 'slo
   '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', '-g', '60'];
 
 const manifest = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, 'utf8')) : {};
-const files = readdirSync(SRC).filter((f) => /\.(mp4|mov|mkv|webm)$/i.test(f));
+const files = readdirSync(SRC).filter((f) => /\.(mp4|mov|mkv|webm)$/i.test(f)
+  && (!opt('only') || path.parse(f).name === opt('only')));
 if (!files.length) console.log('Aucun enregistrement dans assets-src/videos/ (npm run record, ou dépose un fichier).');
 
 for (const f of files) {
@@ -52,9 +55,11 @@ for (const f of files) {
   if (fresh && !FORCE && manifest[slug]) { console.log(`= ${slug} (à jour)`); continue; }
 
   console.log(`→ ${slug}`);
-  run([...trim, '-i', src, '-vf', 'scale=960:-2:flags=lanczos,fps=30', ...x264(25), wall]);
-  run([...trim, '-i', src, '-vf', "scale='min(1920,iw)':-2:flags=lanczos,fps=30", ...x264(22), hd]);
-  run([...(opt('start') ? ['-ss', opt('start')] : []), '-i', src, '-ss', '0.4', '-frames:v', '1', '-vf', 'scale=960:-2:flags=lanczos', '-map_metadata', '-1', '-c:v', 'libwebp', '-quality', '82', poster]);
+  // 30 i/s max, sans accélérer une source plus lente (24 → 30 répéterait une image sur 4 : saccades)
+  const srcFps = probe(src).fps, fps = srcFps > 0 && srcFps < 30 ? srcFps : 30;
+  run([...trim, '-i', src, '-vf', `scale=960:-2:flags=lanczos,fps=${fps}`, ...x264(opt('crf') || 25), wall]);
+  run([...trim, '-i', src, '-vf', `scale='min(1920,iw)':-2:flags=lanczos,fps=${fps}`, ...x264(opt('crf-hd') || 22), hd]);
+  run([...(opt('start') ? ['-ss', opt('start')] : []), '-i', src, '-ss', opt('poster') || '0.4', '-frames:v', '1', '-vf', 'scale=960:-2:flags=lanczos', '-map_metadata', '-1', '-c:v', 'libwebp', '-quality', '82', poster]);
 
   const info = probe(wall);
   const v = createHash('md5').update(readFileSync(wall)).digest('hex').slice(0, 8);

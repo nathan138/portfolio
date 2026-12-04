@@ -14,6 +14,9 @@ projets. Au fond, un personnage regarde le mur : on clique sur un écran pour vo
 | Euroleague | Application web (projet de groupe) | Angular 17, Spring Boot, PostgreSQL |
 | Nestive | Site vitrine 3D | Three.js, GSAP + ScrollTrigger, Lenis |
 | Mousse & Boulon | Jeu vidéo 2D coopératif | Unity 6, C# |
+| Notes de frais sous chaos | Workflow agentique IA, résilient aux pannes (projet de groupe) | Python, Semantic Kernel, Qwen (OpenRouter), Pydantic, SQLite, Streamlit |
+| f.carrelage | Refonte du site d'un carreleur (démo, 3 langues) | React, TypeScript, Tailwind, React Three Fiber, Node/Express, SQLite, Docker, Caddy |
+| Le Géant enchaîné | Scène 3D construite par scripts, rendu réaliste par génération d'image | Blender, Python, génération d'image |
 
 ## Comment c'est fait
 

@@ -52,6 +52,18 @@ function stageT(p) {
   }
   return STAGES.length - 1;
 }
+/** inverse de stageT : position « en étapes » → progression du scroll (par dichotomie, la courbe est croissante) */
+function stageP(s) {
+  const n = STAGES.length - 1;
+  s = THREE.MathUtils.clamp(s, 0, n);
+  const i = Math.min(Math.floor(s), n - 1), g = s - i;
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 24; k++) {
+    const f = (lo + hi) / 2;
+    if (THREE.MathUtils.lerp(f, f * f * (3 - 2 * f), 0.7) < g) lo = f; else hi = f;
+  }
+  return STAGES[i].p + (STAGES[i + 1].p - STAGES[i].p) * (lo + hi) / 2;
+}
 
 /* ---------- Scroll : Lenis (fluide) + lissage léger ---------- */
 export const lenis = new Lenis({ lerp: 0.09, wheelMultiplier: 0.9 });
@@ -64,23 +76,42 @@ export function updateScroll(now, dt) {
   lenis.raf(now);
   if (FORCED_P !== null) { scroll.p = scroll.prev = FORCED_P; scroll.vel = scroll.speed = 0; return; }
   const target = lenis.limit > 0 ? THREE.MathUtils.clamp(lenis.scroll / lenis.limit, 0, 1) : 0;
-  scroll.p += (target - scroll.p) * (1 - Math.exp(-dt * 9));
-  const v = (scroll.p - scroll.prev) / Math.max(dt, 1e-3);
+  // lissage du scroll, sauf pendant une plongée : son animation est déjà douce, et lisser la progression (et non
+  // la caméra) la freinerait d'un coup à chaque étape traversée
+  scroll.p = dive ? target : scroll.p + (target - scroll.p) * (1 - Math.exp(-dt * 9));
+  // pendant une plongée (plusieurs étapes d'un coup), vitesse mesurée sur la caméra et non sur le scroll :
+  // sinon flou, secousses et champ élargi battraient à chaque étape traversée
+  const v = (dive ? (stageT(scroll.p) - stageT(scroll.prev)) / (STAGES.length - 1) : scroll.p - scroll.prev) / Math.max(dt, 1e-3);
   scroll.prev = scroll.p;
   scroll.vel += (v - scroll.vel) * 0.15;
   scroll.speed = Math.abs(scroll.vel);
 }
 // Destination de la navigation en cours (clavier, jauge, indication). Pendant un scrollTo, Lenis fait suivre
 // targetScroll à la position animée : sans ça, chaque appui viserait de nouveau la même étape.
-let navP = null;
-['wheel', 'touchstart'].forEach((t) => addEventListener(t, () => { navP = null; }, { passive: true })); // l'utilisateur reprend la main
+let navP = null, dive = false, pendingStage = null;
+const endNav = () => { navP = null; dive = false; };
+['wheel', 'touchstart'].forEach((t) => addEventListener(t, endNav, { passive: true })); // l'utilisateur reprend la main
+/** progression visée par la navigation en cours (null : pas de navigation) — les légendes traversées restent cachées */
+export const navTarget = () => navP;
 
-/** saut animé vers une étape (jauge de profondeur, clavier, indication) */
+/** saut animé vers une étape (jauge de profondeur, clavier, indication « descendre ») */
 export function goToStage(i) {
-  if (lenis.isStopped) return; // intro en cours
-  navP = STAGES[i].p;
-  lenis.scrollTo(STAGES[i].p * lenis.limit, {
-    duration: 2.2, easing: (x) => 1 - Math.pow(1 - x, 4), onComplete: () => { navP = null; },
+  if (lenis.isStopped) { if (intro.t < 1) pendingStage = i; return; } // intro en cours : on y va dès qu'elle finit
+  if (!(lenis.limit > 0)) return;
+  const p0 = lenis.animatedScroll / lenis.limit, p1 = STAGES[i].p;
+  const s0 = stageT(p0), ds = i - s0;
+  navP = p1;
+  dive = Math.abs(ds) > 1.05;
+  if (!dive) {
+    lenis.scrollTo(p1 * lenis.limit, { duration: 2.2, easing: (x) => 1 - Math.pow(1 - x, 4), onComplete: endNav });
+    return;
+  }
+  // plusieurs étapes d'un coup : le mouvement est réglé sur la caméra (en étapes), pas sur le scroll, sinon elle
+  // ralentirait à chaque étape traversée (stageT) → une seule plongée continue, douce au départ et à l'arrivée
+  lenis.scrollTo(p1 * lenis.limit, {
+    duration: 1.6 + 0.65 * Math.abs(ds),
+    easing: (x) => (stageP(s0 + ds * (1 - Math.cos(Math.PI * x)) / 2) - p0) / (p1 - p0),
+    onComplete: endNav,
   });
 }
 /** étape suivante (dir = 1) ou précédente (-1), à partir de là où le scroll se dirige : les appuis s'enchaînent */
@@ -115,20 +146,26 @@ addEventListener('keydown', (e) => {
   if (!e.repeat) go();     // touche maintenue : une seule étape
 });
 
-/* ---------- Intro : la caméra tombe du ciel jusqu'à l'étape 01 ---------- */
+/* ---------- Intro : la caméra tombe du ciel jusqu'à l'étape 01 ----------
+   Elle avance image par image (au plus 1/30 s par image), pas à l'horloge : une image qui tarde (chargement d'une
+   vidéo, compilation…) la met en pause un instant au lieu de la faire bondir en avant. */
 export const intro = { t: SHOT || reduceMotion ? 1 : 0 };
+let introRun = null;
 export function playIntro(duration = 3.6) {
   if (intro.t >= 1) return Promise.resolve();
   lenis.stop();
-  return new Promise((resolve) => {
-    const t0 = performance.now();
-    const step = (now) => {
-      intro.t = Math.min((now - t0) / 1000 / duration, 1);
-      if (intro.t < 1) requestAnimationFrame(step);
-      else { lenis.start(); resolve(); }
-    };
-    requestAnimationFrame(step);
-  });
+  return new Promise((resolve) => { introRun = { duration, resolve }; });
+}
+/** à appeler à chaque image, avant updateCamera */
+export function updateIntro(dt) {
+  if (!introRun) return;
+  intro.t = Math.min(intro.t + Math.min(dt, 1 / 30) / introRun.duration, 1);
+  if (intro.t < 1) return;
+  const { resolve } = introRun;
+  introRun = null;
+  lenis.start();
+  resolve();
+  if (pendingStage !== null) { const i = pendingStage; pendingStage = null; goToStage(i); } // clic pendant l'intro
 }
 
 const _pos = new THREE.Vector3(), _tgt = new THREE.Vector3(), _dir = new THREE.Vector3();

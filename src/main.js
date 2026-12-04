@@ -8,7 +8,9 @@ import { createContents, updateContents } from './screens/material.js';
 import { createWell, updateWell } from './well.js';
 import { createDecor } from './decor.js';
 import { createCharacter } from './character.js';
-import { STAGES, scroll, readScroll, updateScroll, updateCamera, goToStage, stepStage, playIntro, camState, intro, lenis } from './camera-rig.js';
+import {
+  STAGES, scroll, readScroll, updateScroll, updateCamera, goToStage, stepStage, playIntro, updateIntro, navTarget, camState, intro, lenis,
+} from './camera-rig.js';
 import { createInteraction } from './interaction.js';
 import { createParticles } from './particles.js';
 import { createUI } from './ui.js';
@@ -71,7 +73,7 @@ if (postModule) {
   catch (err) { console.warn('Effets indisponibles, rendu direct :', err); }
 }
 const ui = createUI(STAGES, { onStage: goToStage, onStep: stepStage });
-if (DEBUG) Object.assign(window, { __grab: (x, y) => interaction.grabAt(x, y), __lenis: lenis, __hero: hero, __renderer: renderer });
+if (DEBUG) Object.assign(window, { __grab: (x, y) => interaction.grabAt(x, y), __lenis: lenis, __hero: hero, __renderer: renderer, __intro: intro, __camera: camera });
 
 let baseFov = 50, dpr = 1;
 function resize() {
@@ -118,14 +120,39 @@ const capsEl = $('#caps');
 let last = performance.now(), frame = 0, fpsAcc = 0, fpsN = 0, capsOp = '';
 const _seen = new THREE.Vector3();
 
+/* Démarrage : la scène tourne d'abord cachée sous l'écran de chargement. Les premières images sont lentes
+   (compilation des shaders, arrivée du perso : 100 à 400 ms d'un coup) ; on ne montre la scène, et l'intro ne part,
+   qu'une fois tout compilé et quelques images de suite à l'heure. Sinon la chute de la caméra saute en avant. */
+const boot = { t0: 0, warmAt: 0, calm: 0, shown: 0 };
+/** après le rendu de l'image ; ms : durée de cette image */
+function bootStep(now, ms) {
+  if (frame === 1) boot.t0 = now;
+  if (frame === 2) { // effets et matières compilés avant qu'on en ait besoin (pas de gel en cours de route)
+    post.warmup(hero.focus);
+    hero.loaded.then(() => { post.precompile(); boot.warmAt = performance.now(); }); // perso (ou mannequin) en place
+  }
+  // images « à l'heure » : sous 45 ms (un appareil lent à 30 i/s compte, un gel de compilation non)
+  boot.calm = boot.warmAt && ms < 45 ? boot.calm + 1 : 0;
+  const ok = boot.calm >= 6
+    || (boot.warmAt && now - boot.warmAt > 1500) // jamais régulier : on n'attend pas plus
+    || now - boot.t0 > 7000;                     // perso très lent à venir : il se compilera en cours de route
+  if (!ok) return;
+  boot.shown = frame;
+  $('#gl').classList.add('ready');
+  $('#nogl').style.display = 'none';
+  playIntro();
+}
+
 function tick(now) {
   requestAnimationFrame(tick);
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const ms = now - last;
+  const dt = Math.min(ms / 1000, 0.05);
   last = now;
   const t = SHOT ? SHOT_T : now / 1000; // captures : temps figé
   frame++;
 
   updateScroll(now, dt);
+  updateIntro(dt);
   // au fond : le perso regarde l'écran que tu survoles
   hero.watch(interaction.hovered ? interaction.hovered.getWorldPosition(_seen) : null);
   hero.update(dt, t, scroll.p);
@@ -138,20 +165,16 @@ function tick(now) {
   interaction.update(dt, frame, scroll.p > 0.9 && intro.t >= 1); // écrans cliquables une fois en bas
 
   const f = interaction.focus;
-  ui.update(scroll.p, f.mesh ? 1 - f.t : 1, camState.y, intro.t > 0.45);
+  ui.update(scroll.p, f.mesh ? 1 - f.t : 1, camState.y, intro.t > 0.45, navTarget());
   const op = f.mesh ? (1 - f.t).toFixed(2) : '1';
   if (op !== capsOp) { capsEl.style.opacity = op; capsOp = op; } // (le DOM ne change que si besoin)
   // flou de profondeur au fond du puits (net sur le perso, les écrans restent nets), coupé quand un écran est ouvert
   const dofAmount = THREE.MathUtils.smoothstep(scroll.p, 0.8, 0.97) * (f.mesh ? 1 - f.t : 1);
   post.render(dt, reduceMotion ? 0 : Math.min(scroll.speed * 0.35, 0.16), dofAmount, hero.focus);
 
-  if (frame === 2) { $('#gl').classList.add('ready'); $('#nogl').style.display = 'none'; playIntro(); }
-  if (frame === 3) { // effets et matières prêts avant qu'on en ait besoin (pas de gel en cours de route)
-    post.warmup(hero.focus);
-    hero.loaded.then(() => post.precompile());
-  }
-  if (frame === 6) window.__ready = true; // pour les captures automatiques
-  if (frame > 30) adapt(dt);
+  if (!boot.shown) bootStep(now, ms);
+  else if (frame === boot.shown + 4) window.__ready = true; // pour les captures automatiques
+  if (boot.shown && frame > boot.shown + 30) adapt(dt);    // (les gels du démarrage ne comptent pas)
   if (debugEl) {
     fpsAcc += dt; fpsN++;
     if (fpsAcc > 0.5) {

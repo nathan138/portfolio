@@ -30,6 +30,7 @@ export const panelVert = /* glsl */ `
 const panelFrag = /* glsl */ `
   uniform sampler2D uMap;
   uniform float uMode, uScroll, uView, uAspect, uHover, uFog, uVideo;
+  uniform float uBarOn, uProgress;   // écran ouvert : barre de progression de la vidéo (0 = cachée) et avancement (0 → 1)
   uniform vec2 uCrop;
   uniform vec3 uEdge, uBar;
   varying vec2 vUv;
@@ -62,6 +63,21 @@ const panelFrag = /* glsl */ `
       col = texture2D(uMap, vec2(vUv.x, v)).rgb;
     }
 
+    // écran ouvert : barre de progression de la vidéo, en bas, sur un léger dégradé sombre (lisible sur une vidéo claire)
+    if (uBarOn > 0.001) {
+      col *= 1.0 - 0.45 * uBarOn * (1.0 - smoothstep(0.0, 0.2, vUv.y));
+      float halfW = uAspect * 0.5 - 0.07;                        // marges latérales, à l'écart des coins arrondis
+      float ht = max(0.005, aa * 1.4);                           // demi-épaisseur (au moins ~1,5 px sur petit écran)
+      vec2 q = p - vec2(0.0, -0.445);                            // centre de la barre, juste au-dessus du bord bas
+      float xEnd = -halfW + 2.0 * halfW * clamp(uProgress, 0.0, 1.0);
+      float track = 1.0 - smoothstep(-aa, aa, sdBox(q, vec2(halfW, ht), ht));
+      float done = 1.0 - smoothstep(-aa, aa, q.x - xEnd);
+      float knob = 1.0 - smoothstep(-aa, aa, length(q - vec2(xEnd, 0.0)) - ht * 2.4);
+      vec3 red = vec3(1.0, 0.0, 0.0);                            // rouge YouTube #ff0000 (identique en linéaire)
+      col = mix(col, mix(mix(col, vec3(1.0), 0.3), red, done), track * uBarOn);
+      col = mix(col, red, knob * uBarOn);
+    }
+
     // barre de navigateur : 3 pastilles + champ d'adresse
     vec2 b = vec2(vUv.x * uAspect, vUv.y - (1.0 - BAR * 0.5));
     vec3 bar = uBar;
@@ -92,6 +108,8 @@ const panelFrag = /* glsl */ `
 
 const EDGE = new THREE.Color(SITE.screenEdge || '#4f6dff');
 const make = (u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: panelVert, fragmentShader: panelFrag, alphaToCoverage: true });
+/** uniforms propres à un matériau d'écran ouvert (jamais partagés) : sans brume, déroulé, barre de progression */
+const focusUniforms = () => ({ uFog: { value: 0 }, uFlat: { value: 0 }, uBarOn: { value: 0 }, uProgress: { value: 0 } });
 
 /** échelle « cover » pour une image de format w/h dans la zone d'écran */
 function cropFor(w, h) {
@@ -108,7 +126,7 @@ function drawTitleCard(c) {
   grd.addColorStop(0, c.accent); grd.addColorStop(0.35, '#151735'); grd.addColorStop(1, '#07070c');
   g.fillStyle = grd; g.fillRect(0, 0, 1024, 576);
   g.fillStyle = 'rgba(255,255,255,.62)'; g.font = '500 26px system-ui, sans-serif';
-  g.fillText(`${c.kind || 'Projet'}${c.year ? ` · ${c.year}` : ''}`, 64, 380);
+  g.fillText(c.kind || 'Projet', 64, 380);
   g.fillStyle = '#fff'; g.font = '400 92px "Instrument Serif", Georgia, serif';
   g.fillText(c.title, 64, 470, 900);
   g.fillStyle = 'rgba(255,255,255,.4)'; g.font = '500 22px system-ui, sans-serif';
@@ -150,9 +168,12 @@ export function createContents(renderer) {
     }
 
     c.uniforms = u;
-    c.base = make(u);
-    c.hover = make({ ...u, uHover: { value: 1 } });
-    c.focusMat = make({ ...u, uFog: { value: 0 }, uFlat: { value: 0 } }); // au premier plan : sans brume, se déroule (HD si dispo)
+    // Tous les écrans partagent le même programme GPU, et three.js n'envoie que les uniforms présents dans le matériau :
+    // ceux du mur fixent donc uFlat / uBarOn à 0, sinon ils hériteraient des valeurs de l'écran ouvert (aplati, barre).
+    const wall = { uFlat: { value: 0 }, uBarOn: { value: 0 }, uProgress: { value: 0 } };
+    c.base = make({ ...u, ...wall });
+    c.hover = make({ ...u, ...wall, uHover: { value: 1 } });
+    c.focusMat = make({ ...u, ...focusUniforms() }); // au premier plan : sans brume, se déroule (HD si dispo)
   });
   return contents;
 }
@@ -165,7 +186,7 @@ export function requestHD(c, onReady) {
   c.hdLoading = true;
   makeVideo(c.hdUrl).then((v) => {
     c.hdVideo = v;
-    c.hdMat = make({ ...c.uniforms, uMap: { value: videoTexture(v) }, uVideo: { value: 1 }, uFog: { value: 0 }, uFlat: { value: 0 } });
+    c.hdMat = make({ ...c.uniforms, ...focusUniforms(), uMap: { value: videoTexture(v) }, uVideo: { value: 1 } });
     syncTime(c);
     play(v);
     onReady(c.hdMat);
